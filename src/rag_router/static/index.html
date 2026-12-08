@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Evaluating RAG & Model Router</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #131b2e;
+      --panel-2: #19233a;
+      --border: #263452;
+      --text: #e6edf7;
+      --muted: #8ea0c0;
+      --accent: #4f8cff;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --cyan: #06b6d4;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--panel);
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    .sub { color: var(--muted); font-size: 0.85rem; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+    .dot.ok { background: var(--green); }
+    .container { max-width: 1280px; margin: 0 auto; padding: 22px 24px 48px; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px; margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px;
+    }
+    .kpi .label { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; margin-bottom: 20px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; font-weight: 600; }
+    textarea, input, select {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 11px; font-size: 0.9rem; font-family: inherit;
+    }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+    .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    button {
+      background: var(--accent); color: #fff; border: none;
+      border-radius: 8px; padding: 9px 16px; font-weight: 600;
+      cursor: pointer; font-size: 0.88rem;
+    }
+    button.secondary { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
+    }
+    .b-fast { background: rgba(34,197,94,0.16); color: var(--green); }
+    .b-strong { background: rgba(245,158,11,0.18); color: var(--amber); }
+    .b-cache { background: rgba(6,182,212,0.18); color: var(--cyan); }
+    .answer-box {
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px; margin-top: 12px; white-space: pre-wrap;
+    }
+    .waterfall { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 10px 0; background: #0f1626; }
+    .wf-seg { height: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+    @media (max-width: 960px) {
+      .kpis { grid-template-columns: repeat(2, 1fr); }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Self-Evaluating Hybrid RAG &amp; Model Router</h1>
+      <div class="sub" id="modelSubtitle">Loading configuration...</div>
+    </div>
+    <div class="row" style="margin:0;">
+      <span class="pill"><span class="dot" id="ollamaDot"></span><span id="ollamaLabel">Checking Ollama</span></span>
+      <span class="pill" id="chunkPill">0 chunks</span>
+      <button class="secondary" onclick="clearCache()">Clear Cache</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="kpis">
+      <div class="kpi"><div class="label">Total Queries</div><div class="val" id="kpiQueries">0</div></div>
+      <div class="kpi"><div class="label">Cost Saved vs Strong</div><div class="val" style="color:var(--green)" id="kpiCostSaved">0%</div></div>
+      <div class="kpi"><div class="label">p95 Latency</div><div class="val" id="kpiP95">0 ms</div></div>
+      <div class="kpi"><div class="label">Cache Hit Rate</div><div class="val" style="color:var(--cyan)" id="kpiCache">0%</div></div>
+      <div class="kpi"><div class="label">Fast Tier Share</div><div class="val" id="kpiFast">0%</div></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Live Q&amp;A Playground</h2>
+        <textarea id="queryInput" rows="3" placeholder="Ask a factual or multi-hop question against the indexed corpus..."></textarea>
+        <div class="controls">
+          <div>
+            <label class="sub">Retrieval Mode</label>
+            <select id="retrievalMode">
+              <option value="hybrid_rerank" selected>hybrid_rerank (BM25 + Dense + FlashRank)</option>
+              <option value="hybrid">hybrid (BM25 + Dense RRF)</option>
+              <option value="dense">dense</option>
+              <option value="bm25">bm25</option>
+            </select>
+          </div>
+          <div>
+            <label class="sub">Prompt Version</label>
+            <select id="promptVersion"></select>
+          </div>
+          <div>
+            <label class="sub">Router Override</label>
+            <select id="forceTier">
+              <option value="">auto (complexity router)</option>
+              <option value="fast">force fast</option>
+              <option value="strong">force strong</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <button id="askBtn" onclick="runQuery()">Run Query</button>
+          <label class="sub" style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="bypassCache" style="width:auto;" /> Bypass Semantic Cache
+          </label>
+        </div>
+
+        <div id="traceResult" style="display:none;margin-top:14px;">
+          <div class="row" style="justify-content:space-between;">
+            <div id="traceBadges"></div>
+            <div class="mono" id="traceCost"></div>
+          </div>
+          <div class="answer-box" id="traceAnswer"></div>
+          <div class="sub" style="margin-top:10px;" id="latencyLabel"></div>
+          <div class="waterfall" id="latencyBar"></div>
+          <div class="sub" id="routerReasons"></div>
+          <h3 style="font-size:0.88rem;margin:14px 0 6px;">Top Retrieved &amp; Reranked Passages</h3>
+          <table>
+            <thead><tr><th>Doc ID</th><th>Rerank</th><th>RRF</th><th>BM25</th><th>Dense</th><th>Snippet</th></tr></thead>
+            <tbody id="chunksTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Automated Eval Harness</h2>
+        <div class="controls" style="grid-template-columns: repeat(2, 1fr);">
+          <div>
+            <label class="sub">Config Name</label>
+            <input id="evalConfigName" value="hybrid_rerank_routed" />
+          </div>
+          <div>
+            <label class="sub">Cases Limit (max 200)</label>
+            <input id="evalLimit" type="number" min="1" max="200" value="20" />
+          </div>
+          <div>
+            <label class="sub">Eval Retrieval Mode</label>
+            <select id="evalMode">
+              <option value="hybrid_rerank" selected>hybrid_rerank</option>
+              <option value="hybrid">hybrid</option>
+              <option value="dense">dense</option>
+              <option value="bm25">bm25</option>
+            </select>
+          </div>
+          <div>
+            <label class="sub">Force Tier</label>
+            <select id="evalTier">
+              <option value="">auto router</option>
+              <option value="strong">force strong (baseline)</option>
+              <option value="fast">force fast</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <label class="sub" style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="evalJudge" checked style="width:auto;" /> LLM Faithfulness Judge
+          </label>
+          <label class="sub" style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="evalCache" checked style="width:auto;" /> Use Cache
+          </label>
+          <button id="evalBtn" onclick="runEval()">Run Eval Suite</button>
+        </div>
+        <div class="sub" id="evalStatus" style="margin-top:8px;"></div>
+
+        <h3 style="font-size:0.88rem;margin:16px 0 6px;">Recent Query Traces</h3>
+        <table>
+          <thead><tr><th>Query</th><th>Tier</th><th>Cache</th><th>ms</th><th>Cost</th></tr></thead>
+          <tbody id="tracesTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Evaluation Runs Comparison</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Config</th><th>Prompt</th><th>Cases</th><th>P@k</th><th>R@k</th><th>MRR</th>
+            <th>Faithfulness</th><th>Relevance</th><th>Fast%</th><th>Cache%</th><th>p95 (ms)</th><th>Cost Saved</th>
+          </tr>
+        </thead>
+        <tbody id="evalRunsTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...opts,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: res.statusText }));
+        throw new Error(err.detail || res.statusText);
+      }
+      return res.json();
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    async function refreshAll() {
+      const [health, prompts, metrics, traces, runs] = await Promise.all([
+        api("/health"), api("/prompts"), api("/metrics"), api("/traces?limit=8"), api("/eval/runs?limit=15")
+      ]);
+      document.getElementById("chunkPill").textContent = `${health.indexed_chunks} chunks | ${health.cache_entries} cached`;
+      document.getElementById("modelSubtitle").textContent =
+        `Fast: ${health.models.fast} · Strong: ${health.models.strong} · Embeddings: ${health.models.embeddings} · Reranker: ${health.models.reranker}`;
+      const ok = health.ollama && health.ollama.ok;
+      document.getElementById("ollamaDot").className = "dot" + (ok ? " ok" : "");
+      document.getElementById("ollamaLabel").textContent = ok
+        ? `Ollama (${(health.ollama.models || []).length} models)`
+        : "Ollama Offline";
+
+      const pv = document.getElementById("promptVersion");
+      if (!pv.options.length) {
+        prompts.filter(p => p.version.startsWith("rag_")).forEach(p => {
+          const opt = document.createElement("option");
+          opt.value = p.version;
+          opt.textContent = `${p.version} (${p.content_hash})`;
+          if (p.version === "rag_qa_v2_strict") opt.selected = true;
+          pv.appendChild(opt);
+        });
+      }
+
+      document.getElementById("kpiQueries").textContent = metrics.total_queries;
+      document.getElementById("kpiCostSaved").textContent = `${metrics.cost_reduction_pct.toFixed(1)}%`;
+      document.getElementById("kpiP95").textContent = `${metrics.p95_latency_ms.toFixed(1)} ms`;
+      document.getElementById("kpiCache").textContent = `${(metrics.cache_hit_rate * 100).toFixed(1)}%`;
+      document.getElementById("kpiFast").textContent = `${(metrics.fast_tier_rate * 100).toFixed(1)}%`;
+
+      document.getElementById("tracesTable").innerHTML = traces.map(t => `
+        <tr>
+          <td title="${esc(t.query)}">${esc(t.query.slice(0, 44))}${t.query.length > 44 ? "..." : ""}</td>
+          <td><span class="badge b-${t.route_decision.tier}">${esc(t.route_decision.tier)}</span></td>
+          <td class="mono">${esc(t.cache_status)}</td>
+          <td class="mono">${t.latencies.total_ms.toFixed(1)}</td>
+          <td class="mono">$${t.cost_usd.toFixed(5)}</td>
+        </tr>`).join("");
+
+      document.getElementById("evalRunsTable").innerHTML = runs.map(r => `
+        <tr>
+          <td><strong>${esc(r.config_name)}</strong></td>
+          <td class="mono">${esc(r.prompt_version)}</td>
+          <td class="mono">${r.total_cases}</td>
+          <td class="mono">${r.avg_precision_at_k.toFixed(3)}</td>
+          <td class="mono">${r.avg_recall_at_k.toFixed(3)}</td>
+          <td class="mono">${r.avg_mrr.toFixed(3)}</td>
+          <td class="mono">${r.avg_faithfulness.toFixed(3)}</td>
+          <td class="mono">${r.avg_answer_relevance.toFixed(3)}</td>
+          <td class="mono">${(r.fast_tier_rate * 100).toFixed(1)}%</td>
+          <td class="mono">${(r.cache_hit_rate * 100).toFixed(1)}%</td>
+          <td class="mono">${r.p95_latency_ms.toFixed(1)}</td>
+          <td class="mono" style="color:var(--green)">${r.cost_reduction_pct_vs_baseline.toFixed(1)}%</td>
+        </tr>`).join("");
+    }
+
+    async function runQuery() {
+      const q = document.getElementById("queryInput").value.trim();
+      if (!q) return;
+      const btn = document.getElementById("askBtn");
+      btn.disabled = true;
+      btn.textContent = "Running...";
+      try {
+        const payload = {
+          query: q,
+          retrieval_mode: document.getElementById("retrievalMode").value,
+          prompt_version: document.getElementById("promptVersion").value,
+          bypass_cache: document.getElementById("bypassCache").checked,
+        };
+        const tier = document.getElementById("forceTier").value;
+        if (tier) payload.force_tier = tier;
+        const tr = await api("/query", { method: "POST", body: JSON.stringify(payload) });
+
+        document.getElementById("traceResult").style.display = "block";
+        document.getElementById("traceBadges").innerHTML = `
+          <span class="badge b-${tr.route_decision.tier}">${esc(tr.route_decision.tier)} (${esc(tr.route_decision.model_name)})</span>
+          <span class="badge b-cache">cache: ${esc(tr.cache_status)}${tr.cache_similarity ? ` (${tr.cache_similarity.toFixed(3)})` : ""}</span>
+          <span class="pill">complexity: ${tr.route_decision.complexity_score.toFixed(2)}</span>
+        `;
+        document.getElementById("traceCost").textContent =
+          `tokens=${tr.token_usage.prompt_tokens}+${tr.token_usage.completion_tokens} | $${tr.cost_usd.toFixed(6)} (baseline $${tr.baseline_strong_cost_usd.toFixed(6)})`;
+        document.getElementById("traceAnswer").textContent = tr.answer;
+
+        const l = tr.latencies;
+        document.getElementById("latencyLabel").textContent =
+          `Latency: total ${l.total_ms.toFixed(1)}ms (cache ${l.cache_lookup_ms.toFixed(1)} · retrieve ${l.retrieval_ms.toFixed(1)} · rerank ${l.rerank_ms.toFixed(1)} · gen ${l.generation_ms.toFixed(1)})`;
+        const tot = Math.max(l.total_ms, 0.01);
+        const segs = [
+          ["#06b6d4", l.cache_lookup_ms], ["#4f8cff", l.retrieval_ms],
+          ["#a855f7", l.rerank_ms], ["#f59e0b", l.generation_ms],
+        ];
+        document.getElementById("latencyBar").innerHTML = segs.map(([col, ms]) =>
+          `<div class="wf-seg" style="width:${(ms / tot) * 100}%;background:${col}"></div>`
+        ).join("");
+        document.getElementById("routerReasons").textContent =
+          `Routing reasons: ${(tr.route_decision.reasons || []).join(", ")}`;
+
+        document.getElementById("chunksTable").innerHTML = (tr.retrieved_chunks || []).map(c => `
+          <tr>
+            <td class="mono">${esc(c.chunk.doc_id)}</td>
+            <td class="mono">${c.rerank_score ?? "-"}</td>
+            <td class="mono">${c.rrf_score ?? "-"}</td>
+            <td class="mono">${c.bm25_score ?? "-"}</td>
+            <td class="mono">${c.dense_score ?? "-"}</td>
+            <td>${esc(c.chunk.text.slice(0, 120))}...</td>
+          </tr>`).join("");
+        await refreshAll();
+      } catch (e) {
+        alert("Query error: " + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Query";
+      }
+    }
+
+    async function runEval() {
+      const btn = document.getElementById("evalBtn");
+      const status = document.getElementById("evalStatus");
+      btn.disabled = true;
+      status.textContent = "Running evaluation suite...";
+      try {
+        const payload = {
+          config_name: document.getElementById("evalConfigName").value.trim() || "eval_run",
+          retrieval_mode: document.getElementById("evalMode").value,
+          prompt_version: document.getElementById("promptVersion").value,
+          limit: parseInt(document.getElementById("evalLimit").value || "20", 10),
+          use_cache: document.getElementById("evalCache").checked,
+          use_llm_judge: document.getElementById("evalJudge").checked,
+        };
+        const tier = document.getElementById("evalTier").value;
+        if (tier) payload.force_tier = tier;
+        const summary = await api("/eval/run", { method: "POST", body: JSON.stringify(payload) });
+        status.textContent = `Completed ${summary.config_name} (${summary.total_cases} cases): R@k=${summary.avg_recall_at_k.toFixed(3)}, Faith=${summary.avg_faithfulness.toFixed(3)}, CostSaved=${summary.cost_reduction_pct_vs_baseline.toFixed(1)}%`;
+        await refreshAll();
+      } catch (e) {
+        status.textContent = "Error: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function clearCache() {
+      await api("/cache/clear", { method: "POST" });
+      await refreshAll();
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>

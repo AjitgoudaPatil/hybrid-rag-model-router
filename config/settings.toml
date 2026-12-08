@@ -1,0 +1,47 @@
+[ollama]
+base_url = "http://127.0.0.1:11434"
+timeout_seconds = 60.0
+fast_model = "qwen2.5:0.5b"
+strong_model = "qwen2.5:1.5b"
+judge_model = "qwen2.5:1.5b"
+temperature = 0.1
+max_tokens = 256
+
+[embeddings]
+model_name = "BAAI/bge-small-en-v1.5"
+reranker_model = "ms-marco-MiniLM-L-12-v2"
+device = "auto"
+
+[retrieval]
+chunk_size = 250
+chunk_overlap = 40
+bm25_top_k = 20
+dense_top_k = 20
+rrf_k = 60
+rerank_top_k = 3
+
+[cache]
+enabled = true
+similarity_threshold = 0.92
+ttl_seconds = 86400
+max_entries = 5000
+
+[router]
+enabled = true
+complexity_threshold = 0.45
+default_prompt_version = "rag_qa_v2_strict"
+
+[storage]
+sqlite_path = "data/telemetry.db"
+index_dir = "data/index"
+corpus_dir = "data/corpus"
+
+# Shadow API-equivalent pricing (USD per 1M tokens) for standardized cost tracking
+# across local model tiers (small ~3B fast vs larger ~7B-14B strong).
+[pricing.fast]
+input_per_1m_usd = 0.10
+output_per_1m_usd = 0.40
+
+[pricing.strong]
+input_per_1m_usd = 1.25
+output_per_1m_usd = 5.00

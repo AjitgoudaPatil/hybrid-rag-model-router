@@ -1,0 +1,46 @@
+# Self-Evaluating Hybrid RAG & Model Router Platform
+
+A local-first document Q&A and research engine featuring **BM25 + dense vector hybrid search**, **Reciprocal Rank Fusion (RRF)**, **FlashRank cross-encoder reranking**, **embedding-based semantic caching**, **complexity-aware LLM routing**, and an **automated 200-query evaluation harness** with latency, token-cost, and faithfulness telemetry.
+
+## Architecture
+
+- **Hybrid Retrieval + Reranking** ([retrieval.py](src/rag_router/retrieval.py)):
+  - Sparse lexical retrieval via `rank-bm25` (`BM25Okapi`)
+  - Dense semantic retrieval via `SentenceTransformers` (`BAAI/bge-small-en-v1.5`, L2-normalized)
+  - Reciprocal Rank Fusion (`rrf_k = 60`) + `FlashRank` cross-encoder reranking (`ms-marco-MiniLM-L-12-v2`)
+- **Semantic Cache** ([cache.py](src/rag_router/cache.py)):
+  - Reuses single-pass query embeddings (`cosine_similarity >= 0.92`, TTL, LRU eviction)
+  - Isolated by `prompt_version` and `retrieval_mode` so A/B experiments never leak stale answers
+- **Complexity-Aware Model Router** ([router.py](src/rag_router/router.py)):
+  - Scores query linguistic/structural complexity (multi-hop cues, comparisons, multi-clause/sentence structure, entity density) + retrieval evidence dispersion
+  - Routes simple queries to the fast local model (`qwen2.5:0.5b`) and complex multi-hop queries to the stronger model (`qwen2.5:1.5b`)
+- **Automated Evaluation Harness** ([evaluation.py](src/rag_router/evaluation.py)):
+  - Balanced 200-query golden dataset (**100 simple SQuAD** + **100 complex HotpotQA**) built via [ingestion.py](src/rag_router/ingestion.py)
+  - Measures document-deduplicated `Precision@k`, `Recall@k`, `MRR`, LLM-as-judge **Faithfulness / Hallucination** & **Answer Relevance**, `p50/p95/p99` latency, cache hit rate, tier split, and shadow API-equivalent cost reduction per prompt version
+- **Observability, API & Dashboard** ([telemetry.py](src/rag_router/telemetry.py), [api.py](src/rag_router/api.py), [index.html](src/rag_router/static/index.html)):
+  - SQLite WAL telemetry store (`query_traces`, `eval_runs`, `eval_case_results`)
+  - FastAPI service + dark-mode Dashboard UI at `http://127.0.0.1:8000`
+
+## Quickstart
+
+```bash
+# 1. Activate environment & verify tests
+.venv/bin/pytest -v
+
+# 2. Build 200-query golden benchmark & hybrid index
+.venv/bin/python main.py build-benchmark --num-queries 200 --seed 42
+.venv/bin/python main.py index
+
+# 3. Pull local Ollama models (configured in config/settings.toml)
+ollama pull qwen2.5:0.5b
+ollama pull qwen2.5:1.5b
+
+# 4. Ask a single question end-to-end
+.venv/bin/python main.py ask "Which city in DeSoto County, Mississippi is WAVN tied to?"
+
+# 5. Run baseline vs. hybrid+router evaluation comparison
+.venv/bin/python main.py compare
+
+# 6. Launch FastAPI + Evaluation Dashboard UI
+.venv/bin/python main.py serve --host 127.0.0.1 --port 8000
+```
