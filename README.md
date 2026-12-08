@@ -49,3 +49,9 @@ ollama pull qwen2.5:1.5b
 
 - [Ollama](https://ollama.com) must be running (`ollama serve` or the desktop app) before `ask`, `compare` or `serve`.
 - The FlashRank reranker model downloads automatically to `data/models/` on the first query, so the first `ask` needs an internet connection.
+
+## Testing
+
+The test suite has 15 tests covering the foundation, retrieval, pipeline, evaluation and API layers:
+
+    .venv/bin/pytest -v
