@@ -227,3 +227,4 @@ __marimo__/
 *.db
 *.db-wal
 *.db-shm
+data/models/
