@@ -44,3 +44,8 @@ ollama pull qwen2.5:1.5b
 # 6. Launch FastAPI + Evaluation Dashboard UI
 .venv/bin/python main.py serve --host 127.0.0.1 --port 8000
 ```
+
+## Requirements
+
+- [Ollama](https://ollama.com) must be running (`ollama serve` or the desktop app) before `ask`, `compare` or `serve`.
+- The FlashRank reranker model downloads automatically to `data/models/` on the first query, so the first `ask` needs an internet connection.
