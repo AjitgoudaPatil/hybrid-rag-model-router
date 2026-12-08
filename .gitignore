@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# project-specific
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
