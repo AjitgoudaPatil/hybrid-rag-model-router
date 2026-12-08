@@ -229,3 +229,4 @@ __marimo__/
 *.db-shm
 data/models/
 data/models/
+compare_output.txt

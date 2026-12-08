@@ -55,3 +55,22 @@ ollama pull qwen2.5:1.5b
 The test suite has 15 tests covering the foundation, retrieval, pipeline, evaluation and API layers:
 
     .venv/bin/pytest -v
+
+## Sample Results
+
+200-query golden set (100 SQuAD + 100 HotpotQA), run locally with Ollama (`qwen2.5:0.5b` fast tier, `qwen2.5:1.5b` strong tier) via `main.py compare`. Full report: [`data/eval_report.md`](data/eval_report.md).
+
+| Metric | Baseline (dense, strong-only, prompt v1) | Hybrid + rerank + routing (prompt v2_strict) |
+|---|---|---|
+| Precision@k | 0.413 | 0.438 |
+| Recall@k | 0.825 | 0.905 |
+| MRR | 0.828 | 0.927 |
+| Faithfulness | 0.734 | 0.787 |
+| Answer relevance | 0.858 | 0.813 |
+| Fast-tier share | 0% | 54.0% |
+| Cache hit rate | 0% | 2.5% |
+| p50 / p95 latency | 552 / 972 ms | 712 / 1488 ms |
+| Total cost (shadow API-equivalent) | $0.1523 | $0.0815 |
+| Cost saved (harness-reported) | 0% | 53.2% |
+
+Hybrid retrieval with reranking improves recall, MRR and faithfulness while routing roughly half the queries to the fast model cuts cost. The trade-off is higher latency from reranking and a small drop in answer relevance. The two configs also use different prompt versions, and faithfulness/relevance are scored by an LLM judge running on small local models.
